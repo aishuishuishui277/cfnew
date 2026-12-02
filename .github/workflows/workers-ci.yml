@@ -1,0 +1,87 @@
+name: Reproducible Worker CI
+on:
+  workflow_dispatch:
+  push:
+    branches: ['**']
+    tags: ['v*.*.*']
+    paths:
+      - 'example/**'
+      - 'src/**'
+      - 'ci/**'
+      - '.node-version'
+      - 'package*.json'
+      - 'release.json'
+      - 'versions.json'
+      - '.github/workflows/workers-ci.yml'
+  schedule:
+    - cron: '23 6 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Check out the event revision and catalog
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          path: control
+          persist-credentials: false
+      - name: Select source revision
+        id: target
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          EVENT_SHA: ${{ github.sha }}
+        run: |
+          set -eu
+          if [[ "$EVENT" == schedule ]]; then
+            echo 'ref=refs/tags/v1.0.0' >> "$GITHUB_OUTPUT"
+          else
+            echo "ref=$EVENT_SHA" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Check out selected source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ steps.target.outputs.ref }}
+          path: project
+          persist-credentials: false
+      - name: Use exact Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: project/.node-version
+      - name: Install locked dependencies
+        working-directory: project
+        run: npm ci --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org
+      - name: Rebuild and exercise workerd and rollback
+        working-directory: project
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          args=(--out out)
+          if [[ "$EVENT" == schedule ]]; then
+            args+=(--catalog ../control/versions.json --tag v1.0.0)
+          elif [[ "$REF_TYPE" == tag ]]; then
+            args+=(--catalog ../control/versions.json --tag "$REF_NAME")
+          fi
+          npm test -- "${args[@]}"
+          (cd out && sha256sum -c SHA256SUMS)
+          echo "source commit $(git rev-parse HEAD)"
+      - name: Upload checked artifact
+        if: ${{ success() && github.event_name != 'schedule' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: worker-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            project/out/worker.zip
+            project/out/SHA256SUMS
+            project/out/source.json
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0

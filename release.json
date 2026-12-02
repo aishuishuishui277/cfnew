@@ -1,0 +1,6 @@
+{
+  "version": "1.0.0",
+  "entry": "worker.js",
+  "compatibilityDate": "2026-03-01",
+  "profile": { "mangle": true, "passes": 1, "stringEncoding": "nonAscii" }
+}

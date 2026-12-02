@@ -1,0 +1,22 @@
+{
+  "name": "workers-repro-ci",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "24.22.3"
+  },
+  "scripts": {
+    "build": "python3 ci/bundle.py build --out out/worker.zip",
+    "test": "python3 ci/check.py",
+    "verify": "python3 ci/bundle.py verify --artifact out/worker.zip --catalog versions.json",
+    "rollback": "python3 ci/rollback.py"
+  },
+  "dependencies": {
+    "acorn": "8.15.0",
+    "terser": "5.44.1"
+  },
+  "devDependencies": {
+    "miniflare": "4.20260401.0"
+  }
+}
